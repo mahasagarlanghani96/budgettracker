@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import { getTotalBalance, getOutstandingReceivables, getOutstandingPayables } from '@/lib/calculations/balance';
 import Decimal from 'decimal.js';
+import { TYPE_CATEGORY_LABELS } from '@/lib/transaction-type-labels';
 
 const INFLOW_TYPES: any[] = [
   'INCOME', 'LOAN_REPAYMENT_RECEIVED', 'COMMITTEE_RECEIVING',
@@ -37,6 +38,7 @@ export async function GET() {
       activeCommittees,
       savingsGoals,
       expenseByCategory,
+      expenseByType,
       incomeByType,
       allCategories,
       last7DaysTxns,
@@ -97,6 +99,19 @@ export async function GET() {
         orderBy: { _sum: { amount: 'desc' } },
         take: 6,
       }),
+      // Spending breakdown by type for module transactions without a category
+      prisma.transaction.groupBy({
+        by: ['type'],
+        where: {
+          userId,
+          isDeleted: false,
+          transactionDate: { gte: startOfMonth, lte: endOfMonth },
+          type: { in: SPENDING_TYPES },
+          categoryId: null,
+        },
+        _sum: { amount: true },
+        orderBy: { _sum: { amount: 'desc' } },
+      }),
       // Income breakdown by type (current month)
       prisma.transaction.groupBy({
         by: ['type', 'categoryId'],
@@ -152,20 +167,22 @@ export async function GET() {
 
     // Build category map
     const catMap = new Map(allCategories.map((c: { id: string; name: string }) => [c.id, c.name]));
-    const expenseByCat = expenseByCategory.map((g: { categoryId: string | null; _sum: { amount: { toString(): string } | null } }) => ({
+    const expenseByCatEntries = expenseByCategory.map((g: { categoryId: string | null; _sum: { amount: { toString(): string } | null } }) => ({
       name: catMap.get(g.categoryId || '') || 'Other',
       amount: (g._sum.amount || 0).toString(),
     }));
+    const expenseByTypeEntries = (expenseByType as Array<{ type: string; _sum: { amount: { toString(): string } | null } }>).map((g) => ({
+      name: TYPE_CATEGORY_LABELS[g.type] || g.type.replace(/_/g, ' '),
+      amount: (g._sum.amount || 0).toString(),
+    }));
+    const expenseByCat = [...expenseByCatEntries, ...expenseByTypeEntries]
+      .sort((a, b) => parseFloat(b.amount) - parseFloat(a.amount))
+      .slice(0, 6);
 
     // Build income breakdown — group by category name or type label
-    const TYPE_LABELS: Record<string, string> = {
-      INCOME: 'Income',
-      SPORTS_FEE_RECEIVED: 'Sports Fees',
-      COMMITTEE_RECEIVING: 'Committee',
-    };
     const incomeMap = new Map<string, number>();
     for (const g of incomeByType as Array<{ type: string; categoryId: string | null; _sum: { amount: { toString(): string } | null } }>) {
-      const label = (g.categoryId && catMap.get(g.categoryId)) || TYPE_LABELS[g.type] || g.type.replace(/_/g, ' ');
+      const label = (g.categoryId && catMap.get(g.categoryId)) || TYPE_CATEGORY_LABELS[g.type] || g.type.replace(/_/g, ' ');
       const amt = parseFloat((g._sum.amount || 0).toString());
       incomeMap.set(label, (incomeMap.get(label) || 0) + amt);
     }

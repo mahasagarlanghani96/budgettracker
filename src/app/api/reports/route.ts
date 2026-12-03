@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireAuth } from '@/lib/auth';
 import Decimal from 'decimal.js';
+import { resolveCategoryLabel, TYPE_CATEGORY_LABELS } from '@/lib/transaction-type-labels';
 
-const ALL_INFLOW_TYPES = ['INCOME', 'LOAN_REPAYMENT_RECEIVED', 'COMMITTEE_RECEIVING', 'SAVINGS_WITHDRAWAL', 'INVESTMENT_RETURN', 'LOAN_TAKEN'] as const;
-const ALL_OUTFLOW_TYPES = ['EXPENSE', 'LOAN_GIVEN', 'LOAN_REPAYMENT_MADE', 'COMMITTEE_CONTRIBUTION', 'SAVINGS_DEPOSIT', 'INVESTMENT'] as const;
+const ALL_INFLOW_TYPES = ['INCOME', 'LOAN_REPAYMENT_RECEIVED', 'COMMITTEE_RECEIVING', 'SAVINGS_WITHDRAWAL', 'INVESTMENT_RETURN', 'LOAN_TAKEN', 'SPORTS_FEE_RECEIVED'] as const;
+const ALL_OUTFLOW_TYPES = ['EXPENSE', 'LOAN_GIVEN', 'LOAN_REPAYMENT_MADE', 'COMMITTEE_CONTRIBUTION', 'SAVINGS_DEPOSIT', 'INVESTMENT', 'PLOT_PAYMENT', 'SPORTS_EXPENSE'] as const;
 
 function buildBaseWhere(userId: string, from: Date, to: Date, params: URLSearchParams) {
   const where: Record<string, unknown> = {
@@ -75,16 +76,15 @@ export async function GET(request: NextRequest) {
       const expenseByCategory: Record<string, { name: string; total: string; count: number }> = {};
 
       for (const tx of transactions) {
-        const catName = tx.category?.name || 'Uncategorized';
-        const catId = tx.categoryId || 'uncategorized';
+        const resolved = resolveCategoryLabel(tx);
         const isInflow = (ALL_INFLOW_TYPES as readonly string[]).includes(tx.type);
         const target = isInflow ? incomeByCategory : expenseByCategory;
 
-        if (!target[catId]) {
-          target[catId] = { name: catName, total: '0', count: 0 };
+        if (!target[resolved.id]) {
+          target[resolved.id] = { name: resolved.name, total: '0', count: 0 };
         }
-        target[catId].total = new Decimal(target[catId].total).plus(tx.amount.toString()).toString();
-        target[catId].count++;
+        target[resolved.id].total = new Decimal(target[resolved.id].total).plus(tx.amount.toString()).toString();
+        target[resolved.id].count++;
       }
 
       const sortByTotal = (a: { total: string }, b: { total: string }) =>
@@ -261,7 +261,7 @@ export async function GET(request: NextRequest) {
       const typeData = Object.entries(typeMap)
         .map(([type, data]) => ({
           type,
-          label: type.replace(/_/g, ' '),
+          label: TYPE_CATEGORY_LABELS[type] || type.replace(/_/g, ' '),
           total: data.total.toString(),
           count: data.count,
           flow: (ALL_INFLOW_TYPES as readonly string[]).includes(type) ? 'inflow' : 'outflow',
