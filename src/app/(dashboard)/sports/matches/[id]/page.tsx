@@ -16,8 +16,9 @@ import { useResourceForm } from '@/hooks/useResourceForm';
 import { sportsExpenseSchema, sportsMatchFeeSchema } from '@/lib/validations/schemas';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { useConfirm } from '@/hooks/use-confirm';
-import { ArrowLeft, Plus, Pencil, Trash2, CheckCircle, Zap } from 'lucide-react';
+import { ArrowLeft, Plus, Pencil, Trash2, CheckCircle, Zap, User } from 'lucide-react';
 import Link from 'next/link';
+import { getSportType } from '@/lib/constants/sport-types';
 
 interface MatchExpense {
   id: string;
@@ -45,11 +46,17 @@ interface MatchDetail {
   venue?: string | null;
   matchDate: string;
   notes?: string | null;
+  paymentMode: string;
+  totalCost?: string | null;
+  perPersonCost?: string | null;
+  participantCount?: number;
+  organizerPerson?: { id: string; name: string } | null;
+  organizerName?: string | null;
   totalExpenses: string;
   totalFees: string;
   collectedFees: string;
   pendingFees: string;
-  team: { id: string; name: string };
+  team: { id: string; name: string; sport?: string };
   expenses: MatchExpense[];
   fees: MatchFee[];
   players: Array<{ id: string; name: string; matchFee: number }>;
@@ -267,52 +274,97 @@ export default function MatchDetailPage() {
         <div className="flex-1">
           <h1 className="text-2xl font-display font-bold text-[var(--text-primary)]">{match.opponent || 'Match'}</h1>
           <p className="text-sm text-[var(--text-secondary)]">
-            {match.team.name} &middot; {formatDate(match.matchDate)} {match.venue ? ` &middot; ${match.venue}` : ''}
+            {getSportType(match.team.sport || '').icon} {match.team.name} &middot; {formatDate(match.matchDate)}{match.venue ? ` &middot; ${match.venue}` : ''}
           </p>
         </div>
       </div>
 
       {/* Summary Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-xs text-[var(--text-secondary)]">Total Expenses</p>
-            <p className="text-xl font-bold tabular-nums">{formatCurrency(match.totalExpenses)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-xs text-[var(--text-secondary)]">Total Fees</p>
-            <p className="text-xl font-bold tabular-nums">{formatCurrency(match.totalFees)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-xs text-[var(--text-secondary)]">Collected</p>
-            <p className="text-xl font-bold tabular-nums text-[var(--emerald)]">{formatCurrency(match.collectedFees)}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6">
-            <p className="text-xs text-[var(--text-secondary)]">Pending</p>
-            <p className="text-xl font-bold tabular-nums text-[var(--amber)]">{formatCurrency(match.pendingFees)}</p>
-          </CardContent>
-        </Card>
-      </div>
+      {match.paymentMode === 'OTHER_PAID' ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">Total Cost</p>
+              <p className="text-xl font-bold tabular-nums">{formatCurrency(match.totalCost || '0')}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">My Share</p>
+              <p className="text-xl font-bold tabular-nums">{formatCurrency(match.perPersonCost || '0')}</p>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">{match.participantCount || 0} participants</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">Organized By</p>
+              <div className="flex items-center gap-2 mt-1">
+                <User className="h-4 w-4 text-[var(--text-secondary)]" />
+                <p className="text-base font-semibold">{match.organizerPerson?.name || match.organizerName || '—'}</p>
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">My Payment</p>
+              <p className="text-xl font-bold tabular-nums">{formatCurrency(match.totalExpenses)}</p>
+              {(() => {
+                const paid = parseFloat(match.totalExpenses || '0');
+                const share = parseFloat(match.perPersonCost || '0');
+                return paid >= share && share > 0 ? (
+                  <Badge variant="success" className="text-xs mt-1"><CheckCircle className="h-3 w-3 mr-1" />Paid</Badge>
+                ) : (
+                  <Badge variant="warning" className="text-xs mt-1">Pending</Badge>
+                );
+              })()}
+            </CardContent>
+          </Card>
+        </div>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">Total Expenses</p>
+              <p className="text-xl font-bold tabular-nums">{formatCurrency(match.totalExpenses)}</p>
+              {match.totalCost && match.perPersonCost && (
+                <p className="text-xs text-[var(--text-secondary)] mt-1">Per person: {formatCurrency(match.perPersonCost)}</p>
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">Total Fees</p>
+              <p className="text-xl font-bold tabular-nums">{formatCurrency(match.totalFees)}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">Collected</p>
+              <p className="text-xl font-bold tabular-nums text-[var(--emerald)]">{formatCurrency(match.collectedFees)}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="pt-6">
+              <p className="text-xs text-[var(--text-secondary)]">Pending</p>
+              <p className="text-xl font-bold tabular-nums text-[var(--amber)]">{formatCurrency(match.pendingFees)}</p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* Expenses Section */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Expenses ({match.expenses.length})</CardTitle>
+            <CardTitle className="text-base">{match.paymentMode === 'OTHER_PAID' ? 'My Payments' : 'Expenses'} ({match.expenses.length})</CardTitle>
             <Button size="sm" onClick={() => { addExpenseForm.reset(); setExpenseIsHistorical(false); setShowAddExpense(true); }}>
-              <Plus className="h-4 w-4 mr-1" /> Add Expense
+              <Plus className="h-4 w-4 mr-1" /> {match.paymentMode === 'OTHER_PAID' ? 'Record Payment' : 'Add Expense'}
             </Button>
           </div>
         </CardHeader>
         <CardContent>
           {match.expenses.length === 0 ? (
-            <p className="text-sm text-[var(--text-secondary)] text-center py-4">No expenses recorded</p>
+            <p className="text-sm text-[var(--text-secondary)] text-center py-4">{match.paymentMode === 'OTHER_PAID' ? 'No payments recorded yet' : 'No expenses recorded'}</p>
           ) : (
             <>
             {/* Mobile card view */}
@@ -370,24 +422,26 @@ export default function MatchDetailPage() {
         </CardContent>
       </Card>
 
-      {/* Match Fees Section */}
+      {/* Match Fees / Participant Shares Section */}
       <Card>
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <CardTitle className="text-base">Match Fees ({match.fees.length})</CardTitle>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={handleGenerateFees} disabled={generating}>
-                <Zap className="h-4 w-4 sm:mr-1" /> <span className="hidden sm:inline">{generating ? 'Generating...' : 'Generate Fees'}</span><span className="sm:hidden">{generating ? '...' : 'Generate'}</span>
-              </Button>
-              <Button size="sm" onClick={() => { addFeeForm.reset(); setAddFeeIsHistorical(false); setShowAddFee(true); }}>
-                <Plus className="h-4 w-4 sm:mr-1" /> <span className="hidden sm:inline">Add Fee</span><span className="sm:hidden">Add</span>
-              </Button>
-            </div>
+            <CardTitle className="text-base">{match.paymentMode === 'OTHER_PAID' ? 'Participant Shares' : 'Match Fees'} ({match.fees.length})</CardTitle>
+            {match.paymentMode !== 'OTHER_PAID' && (
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={handleGenerateFees} disabled={generating}>
+                  <Zap className="h-4 w-4 sm:mr-1" /> <span className="hidden sm:inline">{generating ? 'Generating...' : 'Generate Fees'}</span><span className="sm:hidden">{generating ? '...' : 'Generate'}</span>
+                </Button>
+                <Button size="sm" onClick={() => { addFeeForm.reset(); setAddFeeIsHistorical(false); setShowAddFee(true); }}>
+                  <Plus className="h-4 w-4 sm:mr-1" /> <span className="hidden sm:inline">Add Fee</span><span className="sm:hidden">Add</span>
+                </Button>
+              </div>
+            )}
           </div>
         </CardHeader>
         <CardContent>
           {match.fees.length === 0 ? (
-            <p className="text-sm text-[var(--text-secondary)] text-center py-4">No fees recorded. Use &quot;Generate Fees&quot; to create fees for all players.</p>
+            <p className="text-sm text-[var(--text-secondary)] text-center py-4">{match.paymentMode === 'OTHER_PAID' ? 'No participant shares recorded' : 'No fees recorded. Use "Generate Fees" to create fees for all players.'}</p>
           ) : (
             <>
             {/* Mobile card view */}
@@ -399,20 +453,24 @@ export default function MatchDetailPage() {
                       <p className="text-sm font-medium">{fee.player.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-sm font-medium tabular-nums">{formatCurrency(fee.amount.toString())}</span>
-                        <Badge variant={fee.isPaid ? 'success' : 'warning'} className="text-[10px]">{fee.isPaid ? 'Paid' : 'Pending'}</Badge>
+                        {match.paymentMode !== 'OTHER_PAID' && (
+                          <Badge variant={fee.isPaid ? 'success' : 'warning'} className="text-[10px]">{fee.isPaid ? 'Paid' : 'Pending'}</Badge>
+                        )}
                       </div>
                       {fee.account?.name && <p className="text-xs text-[var(--text-secondary)] mt-0.5">{fee.account.name}</p>}
-                      {fee.paidDate && <p className="text-xs text-[var(--text-secondary)]">Paid {formatDate(fee.paidDate)}</p>}
+                      {fee.paidDate && match.paymentMode !== 'OTHER_PAID' && <p className="text-xs text-[var(--text-secondary)]">Paid {formatDate(fee.paidDate)}</p>}
                     </div>
-                    <div className="flex gap-1 shrink-0">
-                      {!fee.isPaid && (
-                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Mark as paid" onClick={() => openMarkPaid(fee)}>
-                          <CheckCircle className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                        </Button>
-                      )}
-                      <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Edit fee" onClick={() => openEditFee(fee)}><Pencil className="h-3.5 w-3.5" /></Button>
-                      <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Delete fee" onClick={() => handleDeleteFee(fee)}><Trash2 className="h-3.5 w-3.5" /></Button>
-                    </div>
+                    {match.paymentMode !== 'OTHER_PAID' && (
+                      <div className="flex gap-1 shrink-0">
+                        {!fee.isPaid && (
+                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Mark as paid" onClick={() => openMarkPaid(fee)}>
+                            <CheckCircle className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                          </Button>
+                        )}
+                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Edit fee" onClick={() => openEditFee(fee)}><Pencil className="h-3.5 w-3.5" /></Button>
+                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Delete fee" onClick={() => handleDeleteFee(fee)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -422,12 +480,16 @@ export default function MatchDetailPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Player</TableHead>
-                    <TableHead className="text-right">Amount</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Account</TableHead>
-                    <TableHead>Paid Date</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead>{match.paymentMode === 'OTHER_PAID' ? 'Participant' : 'Player'}</TableHead>
+                    <TableHead className="text-right">{match.paymentMode === 'OTHER_PAID' ? 'Share' : 'Amount'}</TableHead>
+                    {match.paymentMode !== 'OTHER_PAID' && (
+                      <>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Account</TableHead>
+                        <TableHead>Paid Date</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                      </>
+                    )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -435,28 +497,32 @@ export default function MatchDetailPage() {
                     <TableRow key={fee.id}>
                       <TableCell className="font-medium">{fee.player.name}</TableCell>
                       <TableCell className="text-right tabular-nums">{formatCurrency(fee.amount.toString())}</TableCell>
-                      <TableCell>
-                        <Badge variant={fee.isPaid ? 'success' : 'warning'} className="text-xs">
-                          {fee.isPaid ? 'Paid' : 'Pending'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{fee.account?.name || '—'}</TableCell>
-                      <TableCell>{fee.paidDate ? formatDate(fee.paidDate) : '—'}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
-                          {!fee.isPaid && (
-                            <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Mark as paid" onClick={() => openMarkPaid(fee)}>
-                              <CheckCircle className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                            </Button>
-                          )}
-                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Edit fee" onClick={() => openEditFee(fee)}>
-                            <Pencil className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Delete fee" onClick={() => handleDeleteFee(fee)}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      </TableCell>
+                      {match.paymentMode !== 'OTHER_PAID' && (
+                        <>
+                          <TableCell>
+                            <Badge variant={fee.isPaid ? 'success' : 'warning'} className="text-xs">
+                              {fee.isPaid ? 'Paid' : 'Pending'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{fee.account?.name || '—'}</TableCell>
+                          <TableCell>{fee.paidDate ? formatDate(fee.paidDate) : '—'}</TableCell>
+                          <TableCell className="text-right">
+                            <div className="flex justify-end gap-1">
+                              {!fee.isPaid && (
+                                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Mark as paid" onClick={() => openMarkPaid(fee)}>
+                                  <CheckCircle className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                                </Button>
+                              )}
+                              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Edit fee" onClick={() => openEditFee(fee)}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Delete fee" onClick={() => handleDeleteFee(fee)}>
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </>
+                      )}
                     </TableRow>
                   ))}
                 </TableBody>

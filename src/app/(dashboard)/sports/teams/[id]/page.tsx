@@ -17,6 +17,7 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 import { useConfirm } from '@/hooks/use-confirm';
 import { ArrowLeft, Plus, Pencil, Trash2, Eye } from 'lucide-react';
 import Link from 'next/link';
+import { getSportType } from '@/lib/constants/sport-types';
 
 interface Player {
   id: string;
@@ -128,6 +129,7 @@ export default function TeamDetailPage() {
   if (!team) return <div className="text-center py-12 text-[var(--text-secondary)]">Team not found</div>;
 
   const personOptions = persons.map((p) => ({ value: p.id, label: p.name }));
+  const sportType = getSportType(team.sport);
 
   return (
     <div className="space-y-6">
@@ -143,7 +145,7 @@ export default function TeamDetailPage() {
           <div className="min-w-0 flex-1">
             <h1 className="text-xl sm:text-2xl font-display font-bold text-[var(--text-primary)] truncate">{team.name}</h1>
             <div className="flex gap-2 mt-1">
-              <Badge variant="secondary">{team.sport}</Badge>
+              <Badge style={{ backgroundColor: sportType.color + '20', color: sportType.color, borderColor: sportType.color + '40' }}>{sportType.icon} {team.sport}</Badge>
               <Badge variant={team.isActive ? 'success' : 'outline'}>{team.isActive ? 'Active' : 'Inactive'}</Badge>
             </div>
           </div>

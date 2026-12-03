@@ -339,6 +339,10 @@ export const sportsMatchSchema = z.object({
   venue: z.string().optional().nullable(),
   matchDate: z.string().min(1, 'Match date is required'),
   notes: z.string().max(500).optional(),
+  paymentMode: z.enum(['SELF_PAID', 'OTHER_PAID']).default('SELF_PAID'),
+  totalCost: z.number().min(0, 'Total cost cannot be negative').optional().nullable(),
+  organizerPersonId: z.string().optional().nullable(),
+  organizerName: z.string().optional().nullable(),
 });
 
 export const sportsExpenseSchema = z.object({

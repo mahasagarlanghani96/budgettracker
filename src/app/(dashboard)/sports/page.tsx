@@ -18,6 +18,9 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { Trophy, Plus, Pencil, Trash2, Eye, Users, Swords, CheckCircle } from 'lucide-react';
 import Link from 'next/link';
 import { ListPagination, slicePage } from '@/components/shared/list-pagination';
+import { SPORT_TYPES, getSportType } from '@/lib/constants/sport-types';
+
+const sportSelectOptions = SPORT_TYPES.map((s) => ({ value: s.value, label: `${s.icon} ${s.label}` }));
 
 interface SportsTeam {
   id: string;
@@ -40,6 +43,10 @@ interface SportsMatch {
   pendingFees?: string;
   totalFeeCount?: number;
   paidFeeCount?: number;
+  paymentMode?: string;
+  totalCost?: string | null;
+  perPersonCost?: string | null;
+  organizerName?: string | null;
   team: { id: string; name: string };
 }
 
@@ -50,6 +57,8 @@ interface TeamPlayer {
   matchFee: number | string;
   isActive: boolean;
 }
+
+const MATCH_INITIAL = { teamId: '', opponent: '', venue: '', matchDate: '', notes: '', paymentMode: 'SELF_PAID' as const, totalCost: '' as string | number, organizerName: '' };
 
 export default function SportsPage() {
   const today = new Date().toISOString().split('T')[0];
@@ -168,12 +177,17 @@ export default function SportsPage() {
   // Create Match form — sends playerIds alongside the form data
   const createMatchForm = useResourceForm({
     schema: sportsMatchSchema,
-    initial: { teamId: '', opponent: '', venue: '', matchDate: today, notes: '' },
+    initial: { ...MATCH_INITIAL, matchDate: today },
     onSubmit: (data) =>
       fetch('/api/sports/matches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...data, playerIds: Array.from(selectedPlayerIds) }),
+        body: JSON.stringify({
+          ...data,
+          totalCost: data.totalCost === '' || data.totalCost === undefined ? null : Number(data.totalCost),
+          organizerName: data.organizerName || null,
+          playerIds: Array.from(selectedPlayerIds),
+        }),
       }),
     onSuccess: () => {
       setShowCreateMatch(false);
@@ -187,12 +201,16 @@ export default function SportsPage() {
   // Edit Match form
   const editMatchForm = useResourceForm({
     schema: sportsMatchSchema,
-    initial: { teamId: '', opponent: '', venue: '', matchDate: today, notes: '' },
+    initial: { ...MATCH_INITIAL, matchDate: today },
     onSubmit: (data) =>
       fetch(`/api/sports/matches/${editingMatch!.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({
+          ...data,
+          totalCost: data.totalCost === '' || data.totalCost === undefined ? null : Number(data.totalCost),
+          organizerName: data.organizerName || null,
+        }),
       }),
     onSuccess: () => {
       setEditingMatch(null);
@@ -208,6 +226,9 @@ export default function SportsPage() {
       venue: match.venue || '',
       matchDate: match.matchDate.split('T')[0],
       notes: match.notes || '',
+      paymentMode: match.paymentMode || 'SELF_PAID',
+      totalCost: match.totalCost ? Number(match.totalCost) : '',
+      organizerName: match.organizerName || '',
     });
   }
 
@@ -252,12 +273,82 @@ export default function SportsPage() {
     }
   }
 
+  // Per-person cost helper for match creation
+  function computePerPerson(form: Record<string, unknown>, playerCount: number): string | null {
+    const cost = Number(form.totalCost);
+    if (!cost || cost <= 0 || playerCount <= 0) return null;
+    return (cost / playerCount).toFixed(2);
+  }
+
   const paginatedTeams = slicePage(teams, page, pageSize);
   const paginatedMatches = slicePage(matches, page, pageSize);
 
   if (loading) return <PageLoading />;
 
   const teamOptions = teams.map((t) => ({ value: t.id, label: t.name }));
+
+  // Payment mode toggle component used in both create/edit modals
+  function PaymentModeToggle({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+    return (
+      <div className="space-y-1.5">
+        <label className="text-sm font-medium">Who paid?</label>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={`flex-1 px-3 py-2 rounded-md text-sm font-medium border transition-colors ${value === 'SELF_PAID' ? 'bg-primary text-primary-foreground border-primary' : 'bg-transparent text-[var(--text-secondary)] border-[var(--glass-border)] hover:bg-[var(--glass-bg)]'}`}
+            onClick={() => onChange('SELF_PAID')}
+          >
+            I Paid
+          </button>
+          <button
+            type="button"
+            className={`flex-1 px-3 py-2 rounded-md text-sm font-medium border transition-colors ${value === 'OTHER_PAID' ? 'bg-primary text-primary-foreground border-primary' : 'bg-transparent text-[var(--text-secondary)] border-[var(--glass-border)] hover:bg-[var(--glass-bg)]'}`}
+            onClick={() => onChange('OTHER_PAID')}
+          >
+            Someone Else Paid
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Shared match form fields for create/edit (payment mode, totalCost, organizer, per-person display)
+  function MatchPaymentFields({ form, setField, playerCount }: { form: Record<string, unknown>; setField: (k: string, v: unknown) => void; playerCount: number }) {
+    const perPerson = computePerPerson(form, playerCount);
+    return (
+      <>
+        <PaymentModeToggle value={form.paymentMode as string} onChange={(v) => setField('paymentMode', v)} />
+
+        {form.paymentMode === 'OTHER_PAID' && (
+          <FormField label="Organized by">
+            <Input value={form.organizerName as string} onChange={(e) => setField('organizerName', e.target.value)} placeholder="Name of organizer" />
+          </FormField>
+        )}
+
+        <FormField label={form.paymentMode === 'OTHER_PAID' ? 'Total Cost' : 'Total Cost (optional)'}>
+          <Input
+            type="number"
+            step="0.01"
+            value={form.totalCost as string | number}
+            onChange={(e) => setField('totalCost', e.target.value === '' ? '' : Number(e.target.value))}
+            placeholder="e.g., 5000"
+          />
+        </FormField>
+
+        {perPerson && (
+          <div className="rounded-md bg-[var(--glass-bg)] border border-[var(--glass-border)] px-3 py-2">
+            <p className="text-sm">
+              {form.paymentMode === 'OTHER_PAID' ? (
+                <>My Share: <span className="font-bold tabular-nums text-[var(--text-primary)]">{formatCurrency(perPerson)}</span> <span className="text-[var(--text-tertiary)]">({playerCount} participants)</span></>
+              ) : (
+                <>Per person: <span className="font-bold tabular-nums text-[var(--text-primary)]">{formatCurrency(perPerson)}</span> <span className="text-[var(--text-tertiary)]">({playerCount} participants)</span></>
+              )}
+            </p>
+          </div>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -271,7 +362,7 @@ export default function SportsPage() {
             </Button>
           )}
           {activeTab === 'matches' && (
-            <Button onClick={() => { createMatchForm.reset({ teamId: '', opponent: '', venue: '', matchDate: today, notes: '' }); setTeamPlayers([]); setSelectedPlayerIds(new Set()); setShowCreateMatch(true); }}>
+            <Button onClick={() => { createMatchForm.reset({ ...MATCH_INITIAL, matchDate: today }); setTeamPlayers([]); setSelectedPlayerIds(new Set()); setShowCreateMatch(true); }}>
               <Plus className="h-4 w-4 mr-2" /> New Match
             </Button>
           )}
@@ -309,40 +400,45 @@ export default function SportsPage() {
           ) : (
             <>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {paginatedTeams.map((team) => (
-                <Card key={team.id} className={`h-full ${!team.isActive ? 'opacity-50' : ''}`}>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-center justify-between">
-                      <Link href={`/sports/teams/${team.id}`} className="hover:underline">
-                        <CardTitle className="text-base">{team.name}</CardTitle>
-                      </Link>
-                      <div className="flex items-center gap-1">
-                        <Badge variant="secondary" className="text-xs">{team.sport}</Badge>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`View ${team.name}`} asChild>
-                          <Link href={`/sports/teams/${team.id}`}><Eye className="h-3.5 w-3.5" /></Link>
-                        </Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${team.name}`} onClick={() => openEditTeam(team)}>
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Delete ${team.name}`} onClick={() => handleDeleteTeam(team)}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+              {paginatedTeams.map((team) => {
+                const sportType = getSportType(team.sport);
+                return (
+                  <Card key={team.id} className={`h-full ${!team.isActive ? 'opacity-50' : ''}`}>
+                    <CardHeader className="pb-2">
+                      <div className="flex items-center justify-between">
+                        <Link href={`/sports/teams/${team.id}`} className="hover:underline">
+                          <CardTitle className="text-base">{sportType.icon} {team.name}</CardTitle>
+                        </Link>
+                        <div className="flex items-center gap-1">
+                          <Badge className="text-xs border" style={{ backgroundColor: sportType.color + '20', color: sportType.color, borderColor: sportType.color + '40' }}>
+                            {team.sport}
+                          </Badge>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`View ${team.name}`} asChild>
+                            <Link href={`/sports/teams/${team.id}`}><Eye className="h-3.5 w-3.5" /></Link>
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Edit ${team.name}`} onClick={() => openEditTeam(team)}>
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Delete ${team.name}`} onClick={() => handleDeleteTeam(team)}>
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-[var(--text-secondary)]">Players</span>
-                      <span className="font-medium">{team._count?.players ?? 0}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-[var(--text-secondary)]">Matches</span>
-                      <span className="font-medium">{team._count?.matches ?? 0}</span>
-                    </div>
-                    {team.notes && <p className="text-xs text-[var(--text-secondary)] truncate">{team.notes}</p>}
-                  </CardContent>
-                </Card>
-              ))}
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-[var(--text-secondary)]">Players</span>
+                        <span className="font-medium">{team._count?.players ?? 0}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-[var(--text-secondary)]">Matches</span>
+                        <span className="font-medium">{team._count?.matches ?? 0}</span>
+                      </div>
+                      {team.notes && <p className="text-xs text-[var(--text-secondary)] truncate">{team.notes}</p>}
+                    </CardContent>
+                  </Card>
+                );
+              })}
             </div>
             <ListPagination page={page} pageSize={pageSize} totalItems={teams.length} onPageChange={setPage} onPageSizeChange={setPageSize} />
             </>
@@ -360,7 +456,7 @@ export default function SportsPage() {
               description="Schedule a match to start tracking expenses and fees"
               action={
                 teams.length > 0 ? (
-                  <Button onClick={() => { createMatchForm.reset({ teamId: '', opponent: '', venue: '', matchDate: today, notes: '' }); setTeamPlayers([]); setSelectedPlayerIds(new Set()); setShowCreateMatch(true); }}>Create Match</Button>
+                  <Button onClick={() => { createMatchForm.reset({ ...MATCH_INITIAL, matchDate: today }); setTeamPlayers([]); setSelectedPlayerIds(new Set()); setShowCreateMatch(true); }}>Create Match</Button>
                 ) : (
                   <Button onClick={() => { setActiveTab('teams'); createTeamForm.reset(); setShowCreateTeam(true); }}>Create a Team First</Button>
                 )
@@ -374,6 +470,7 @@ export default function SportsPage() {
                 const total = match.totalFeeCount ?? 0;
                 const paid = match.paidFeeCount ?? 0;
                 const allPaid = total > 0 && paid === total;
+                const isOtherPaid = match.paymentMode === 'OTHER_PAID';
                 return (
                   <Card key={match.id}>
                     <CardContent className="p-4 space-y-2">
@@ -383,13 +480,20 @@ export default function SportsPage() {
                           <p className="text-xs text-[var(--text-secondary)]">{formatDate(match.matchDate)}{match.opponent ? ` vs ${match.opponent}` : ''}</p>
                           {match.venue && <p className="text-xs text-[var(--text-tertiary)]">{match.venue}</p>}
                         </div>
-                        {total === 0 ? (
-                          <span className="text-xs text-[var(--text-secondary)] shrink-0">No fees</span>
-                        ) : allPaid ? (
-                          <Badge variant="success" className="text-xs shrink-0"><CheckCircle className="h-3 w-3 mr-1" />All Paid</Badge>
-                        ) : (
-                          <Badge variant="warning" className="text-xs shrink-0">{paid}/{total} Paid</Badge>
-                        )}
+                        <div className="flex flex-col items-end gap-1">
+                          {isOtherPaid && (
+                            <Badge variant="outline" className="text-[10px]">
+                              My Share: {match.perPersonCost ? formatCurrency(match.perPersonCost) : '—'}
+                            </Badge>
+                          )}
+                          {total === 0 ? (
+                            <span className="text-xs text-[var(--text-secondary)] shrink-0">No fees</span>
+                          ) : allPaid ? (
+                            <Badge variant="success" className="text-xs shrink-0"><CheckCircle className="h-3 w-3 mr-1" />All Paid</Badge>
+                          ) : (
+                            <Badge variant="warning" className="text-xs shrink-0">{paid}/{total} Paid</Badge>
+                          )}
+                        </div>
                       </div>
                       <div className="flex gap-4 text-xs text-[var(--text-secondary)]">
                         <span>Expenses: <span className="font-medium tabular-nums text-[var(--text-primary)]">{formatCurrency(match.totalExpenses)}</span></span>
@@ -427,6 +531,7 @@ export default function SportsPage() {
                     const total = match.totalFeeCount ?? 0;
                     const paid = match.paidFeeCount ?? 0;
                     const allPaid = total > 0 && paid === total;
+                    const isOtherPaid = match.paymentMode === 'OTHER_PAID';
                     return (
                       <TableRow key={match.id}>
                         <TableCell>{formatDate(match.matchDate)}</TableCell>
@@ -436,18 +541,25 @@ export default function SportsPage() {
                         <TableCell className="text-right tabular-nums">{formatCurrency(match.totalExpenses)}</TableCell>
                         <TableCell className="text-right tabular-nums">{formatCurrency(match.totalFees)}</TableCell>
                         <TableCell className="text-center">
-                          {total === 0 ? (
-                            <span className="text-xs text-[var(--text-secondary)]">No fees</span>
-                          ) : allPaid ? (
-                            <Badge variant="success" className="text-xs">
-                              <CheckCircle className="h-3 w-3 mr-1" />
-                              All Paid
-                            </Badge>
-                          ) : (
-                            <Badge variant="warning" className="text-xs">
-                              {paid}/{total} Paid
-                            </Badge>
-                          )}
+                          <div className="flex flex-col items-center gap-1">
+                            {isOtherPaid && (
+                              <Badge variant="outline" className="text-[10px]">
+                                My Share: {match.perPersonCost ? formatCurrency(match.perPersonCost) : '—'}
+                              </Badge>
+                            )}
+                            {total === 0 ? (
+                              <span className="text-xs text-[var(--text-secondary)]">No fees</span>
+                            ) : allPaid ? (
+                              <Badge variant="success" className="text-xs">
+                                <CheckCircle className="h-3 w-3 mr-1" />
+                                All Paid
+                              </Badge>
+                            ) : (
+                              <Badge variant="warning" className="text-xs">
+                                {paid}/{total} Paid
+                              </Badge>
+                            )}
+                          </div>
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
@@ -483,7 +595,12 @@ export default function SportsPage() {
               <Input value={createTeamForm.form.name as string} onChange={(e) => createTeamForm.setField('name', e.target.value)} placeholder="e.g., Weekend Warriors" />
             </FormField>
             <FormField label="Sport" required error={createTeamForm.errors.sport}>
-              <Input value={createTeamForm.form.sport as string} onChange={(e) => createTeamForm.setField('sport', e.target.value)} placeholder="e.g., Cricket" />
+              <Select
+                options={sportSelectOptions}
+                value={createTeamForm.form.sport as string}
+                onChange={(e) => createTeamForm.setField('sport', e.target.value)}
+                placeholder="Select sport"
+              />
             </FormField>
             <FormField label="Notes" error={createTeamForm.errors.notes}>
               <Textarea value={createTeamForm.form.notes as string} onChange={(e) => createTeamForm.setField('notes', e.target.value)} placeholder="Optional" />
@@ -506,7 +623,12 @@ export default function SportsPage() {
               <Input value={editTeamForm.form.name as string} onChange={(e) => editTeamForm.setField('name', e.target.value)} />
             </FormField>
             <FormField label="Sport" required error={editTeamForm.errors.sport}>
-              <Input value={editTeamForm.form.sport as string} onChange={(e) => editTeamForm.setField('sport', e.target.value)} />
+              <Select
+                options={sportSelectOptions}
+                value={editTeamForm.form.sport as string}
+                onChange={(e) => editTeamForm.setField('sport', e.target.value)}
+                placeholder="Select sport"
+              />
             </FormField>
             <FormField label="Notes" error={editTeamForm.errors.notes}>
               <Textarea value={editTeamForm.form.notes as string} onChange={(e) => editTeamForm.setField('notes', e.target.value)} placeholder="Optional" />
@@ -574,12 +696,21 @@ export default function SportsPage() {
                     ))}
                   </div>
                 )}
-                {selectedPlayerIds.size > 0 && (
+                {selectedPlayerIds.size > 0 && (createMatchForm.form.paymentMode as string) === 'SELF_PAID' && (
                   <p className="text-xs text-[var(--text-secondary)]">
                     Fees will be auto-generated for {selectedPlayerIds.size} selected player{selectedPlayerIds.size !== 1 ? 's' : ''} based on their default match fee.
                   </p>
                 )}
               </div>
+            )}
+
+            {/* Payment Mode + Total Cost + Organizer */}
+            {(createMatchForm.form.teamId as string) && (
+              <MatchPaymentFields
+                form={createMatchForm.form}
+                setField={createMatchForm.setField}
+                playerCount={selectedPlayerIds.size}
+              />
             )}
 
             <FormField label="Opponent" error={createMatchForm.errors.opponent}>
@@ -616,6 +747,14 @@ export default function SportsPage() {
                 placeholder="Select team"
               />
             </FormField>
+
+            {/* Payment Mode + Total Cost + Organizer */}
+            <MatchPaymentFields
+              form={editMatchForm.form}
+              setField={editMatchForm.setField}
+              playerCount={editingMatch?.totalFeeCount || 1}
+            />
+
             <FormField label="Opponent" error={editMatchForm.errors.opponent}>
               <Input value={editMatchForm.form.opponent as string} onChange={(e) => editMatchForm.setField('opponent', e.target.value)} placeholder="e.g., City XI" />
             </FormField>

@@ -33,6 +33,9 @@ export async function GET() {
         .reduce((sum: Decimal, f: any) => sum.plus(f.amount.toString()), new Decimal(0));
       const totalFeeCount = match.fees.length;
       const paidFeeCount = match.fees.filter((f: any) => f.isPaid).length;
+      const perPersonCost = match.totalCost && totalFeeCount > 0
+        ? new Decimal(match.totalCost.toString()).div(totalFeeCount).toDecimalPlaces(2).toString()
+        : null;
       return {
         ...match,
         totalExpenses: totalExpenses.toString(),
@@ -41,6 +44,8 @@ export async function GET() {
         pendingFees: totalFees.minus(collectedFees).toString(),
         totalFeeCount,
         paidFeeCount,
+        perPersonCost,
+        totalCost: match.totalCost?.toString() || null,
       };
     });
 
@@ -85,6 +90,10 @@ export async function POST(request: NextRequest) {
         venue: validated.venue || null,
         matchDate: new Date(validated.matchDate),
         notes: validated.notes,
+        paymentMode: validated.paymentMode || 'SELF_PAID',
+        totalCost: validated.totalCost ?? null,
+        organizerPersonId: validated.organizerPersonId || null,
+        organizerName: validated.organizerName || null,
       },
     });
 

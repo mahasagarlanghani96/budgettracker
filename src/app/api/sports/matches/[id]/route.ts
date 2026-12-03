@@ -25,6 +25,7 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
             },
           },
         },
+        organizerPerson: { select: { id: true, name: true } },
         expenses: {
           include: { account: { select: { name: true } } },
           orderBy: { createdAt: 'desc' },
@@ -57,16 +58,25 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       .reduce((sum: Decimal, f: any) => sum.plus(f.amount.toString()), new Decimal(0));
     const pendingFees = totalFees.minus(collectedFees);
 
-    const { team, ...rest } = match;
+    const participantCount = match.fees.length || 1;
+    const perPersonCost = match.totalCost
+      ? new Decimal(match.totalCost.toString()).div(participantCount).toDecimalPlaces(2).toString()
+      : null;
+
+    const { team, organizerPerson, ...rest } = match;
     return NextResponse.json({
       data: {
         ...rest,
-        team: { id: team.id, name: team.name },
+        team: { id: team.id, name: team.name, sport: team.sport },
         players: team.players,
+        organizerPerson: organizerPerson || null,
+        totalCost: match.totalCost?.toString() || null,
         totalExpenses: totalExpenses.toString(),
         totalFees: totalFees.toString(),
         collectedFees: collectedFees.toString(),
         pendingFees: pendingFees.toString(),
+        perPersonCost,
+        participantCount,
       },
     });
   } catch (error: unknown) {
@@ -112,6 +122,10 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         venue: validated.venue || null,
         matchDate: new Date(validated.matchDate),
         notes: validated.notes,
+        paymentMode: validated.paymentMode || existing.paymentMode,
+        totalCost: validated.totalCost ?? existing.totalCost,
+        organizerPersonId: validated.organizerPersonId || null,
+        organizerName: validated.organizerName || null,
       },
     });
 

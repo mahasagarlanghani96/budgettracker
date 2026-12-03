@@ -343,6 +343,44 @@ describe('FIN-QA-0021: Sports schemas', () => {
     expect(sportsPlayerSchema.safeParse({ name: '' }).success).toBe(false);
     expect(sportsPlayerSchema.safeParse({ name: 'Player A' }).success).toBe(true);
   });
+
+  it('match accepts SELF_PAID payment mode', () => {
+    const result = sportsMatchSchema.safeParse({ teamId: 'team-1', matchDate: '2024-01-01', paymentMode: 'SELF_PAID' });
+    expect(result.success).toBe(true);
+  });
+
+  it('match accepts OTHER_PAID payment mode', () => {
+    const result = sportsMatchSchema.safeParse({ teamId: 'team-1', matchDate: '2024-01-01', paymentMode: 'OTHER_PAID' });
+    expect(result.success).toBe(true);
+  });
+
+  it('match rejects invalid payment mode', () => {
+    const result = sportsMatchSchema.safeParse({ teamId: 'team-1', matchDate: '2024-01-01', paymentMode: 'INVALID' });
+    expect(result.success).toBe(false);
+  });
+
+  it('match defaults paymentMode to SELF_PAID', () => {
+    const result = sportsMatchSchema.parse({ teamId: 'team-1', matchDate: '2024-01-01' });
+    expect(result.paymentMode).toBe('SELF_PAID');
+  });
+
+  it('match accepts totalCost as positive number', () => {
+    const result = sportsMatchSchema.safeParse({ teamId: 'team-1', matchDate: '2024-01-01', totalCost: 5000 });
+    expect(result.success).toBe(true);
+  });
+
+  it('match rejects negative totalCost', () => {
+    const result = sportsMatchSchema.safeParse({ teamId: 'team-1', matchDate: '2024-01-01', totalCost: -100 });
+    expect(result.success).toBe(false);
+  });
+
+  it('match accepts optional organizer fields', () => {
+    const result = sportsMatchSchema.safeParse({
+      teamId: 'team-1', matchDate: '2024-01-01', paymentMode: 'OTHER_PAID',
+      organizerName: 'Ali', totalCost: 3000,
+    });
+    expect(result.success).toBe(true);
+  });
 });
 
 describe('FIN-QA-0022: Investment profit schema', () => {
